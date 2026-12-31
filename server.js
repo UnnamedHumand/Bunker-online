@@ -187,7 +187,9 @@ function act(body) {
   const room = rooms.get(String(body.code));
   if (!room) fail('Комната не найдена. Возможно, сервер был перезапущен.', 404);
   if (body.action === 'join') {
-    if (!name || room.phase !== 'lobby' || room.players.length >= 12) fail('Подключиться к комнате сейчас нельзя.');
+    if (room.phase !== 'lobby') fail('Партия уже началась. Для возврата откройте игру в браузере, в котором вы играли.');
+    if (room.players.length >= 12) fail('Комната заполнена. В ней уже 12 игроков.');
+    if (!name) fail('Введите имя игрока.');
     const player = makePlayer(name);
     room.players.push(player);
     log(room, `${name} присоединяется к комнате.`);

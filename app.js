@@ -709,9 +709,19 @@ async function send(action, fields = {}, quiet = false) {
   try {
     const response = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...session, ...fields, action }) });
     const data = await response.json();
-    if (!response.ok) { if (quiet && [403, 404].includes(response.status)) leave(); throw new Error(data.error); }
+    if (!response.ok) {
+      if ([403, 404].includes(response.status)) {
+        if (quiet) leave();
+        if (action === 'state' && !session) localStorage.removeItem('rubezh-return');
+      }
+      throw new Error(data.error);
+    }
     if (data.closed) { leave(); return; }
-    if (data.token) { session = { code: data.room.code, token: data.token }; localStorage.setItem('rubezh-session', JSON.stringify(session)); }
+    if (data.token || (!session && action === 'state')) {
+      session = { code: data.room.code, token: data.token || fields.token };
+      localStorage.setItem('rubezh-session', JSON.stringify(session));
+      localStorage.removeItem('rubezh-return');
+    }
     const state = JSON.stringify(data.room);
     if (state !== lastState) { room = data.room; lastState = state; render(); }
     document.querySelector('#connection').innerHTML = '<i></i> Связь установлена';
@@ -725,7 +735,7 @@ function leave() {
 }
 
 function landing() {
-  const invite = new URLSearchParams(location.search).get('room') || '';
+  const invite = new URLSearchParams(location.search).get('room') || JSON.parse(localStorage.getItem('rubezh-return') || 'null')?.code || '';
   app.innerHTML = `<div class="landing"><section><div class="eyebrow">Социальная игра / 3–12 игроков</div><h1>Мест хватит<br><em>не всем.</em></h1><p class="lead">Мир изменился навсегда. У вашей группы есть одно убежище и ограниченное число мест. Раскройте свои характеристики и решите, кому доверить будущее.</p><div class="graphic"><div class="door"></div><p>ГЕРМЕТИЧНЫЙ ШЛЮЗ<br>ПРИЁМ УЧАСТНИКОВ<br>СИСТЕМА ГОТОВА</p></div></section><section class="panel form"><h2>Начать игру</h2><label for="name">Имя игрока</label><input id="name" maxlength="24" autocomplete="nickname" placeholder="Как вас называть?">${button('create', 'Создать комнату', '', 'primary wide')}<div class="divider">или войти к друзьям</div><label for="code">Код комнаты</label><input id="code" inputmode="numeric" maxlength="6" placeholder="000000" value="${esc(invite)}">${button('join', 'Подключиться', '', 'wide')}<p class="muted">Для пробной партии можно добавить виртуальных игроков в свою комнату.</p></section></div>`;
 }
 
@@ -818,9 +828,22 @@ function render() {
 app.addEventListener('click', async event => {
   const target = event.target.closest('button[data-action]'); if (!target) return;
   const action = target.dataset.action;
-  if (action === 'leave') { leave(); return; }
+  if (action === 'leave') {
+    if (session && room?.phase !== 'finished') localStorage.setItem('rubezh-return', JSON.stringify(session));
+    leave();
+    return;
+  }
   if (action === 'copy') { const url = `${location.origin}/?room=${room.code}`; try { await navigator.clipboard.writeText(url); notify('Ссылка скопирована.'); } catch { window.prompt('Ссылка для друзей:', url); } return; }
-  if (['create', 'join'].includes(action)) { await send(action, { name: document.querySelector('#name').value, code: document.querySelector('#code').value }); return; }
+  if (['create', 'join'].includes(action)) {
+    const code = document.querySelector('#code').value.trim();
+    const saved = JSON.parse(localStorage.getItem('rubezh-return') || 'null');
+    if (action === 'join' && saved?.code === code) {
+      await send('state', saved);
+      return;
+    }
+    await send(action, { name: document.querySelector('#name').value, code });
+    return;
+  }
   if (action === 'start') { await send(action, { capacity: Number(document.querySelector('#capacity').value) }); return; }
   if (action === 'ability') {
     const id = target.dataset.id;
